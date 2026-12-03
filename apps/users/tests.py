@@ -1,10 +1,13 @@
 from datetime import datetime
 
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
+from rest_framework.test import APIClient, APITestCase
 
 from apps.users.admin import UserCreationForm
 from apps.users.models import Campus, User
@@ -115,3 +118,158 @@ class AdminUserCreationFormTests(TestCase):
         form.is_valid()
 
         self.assertNotIn("username", form.errors)
+
+
+SIGNUP_DATA = {
+    "username": "newbie",
+    "password": "pw-1234-secure",
+    "nickname": "",
+    "real_name": "김싸피",
+    "student_id": "1650001",
+    "campus": "DAEJEON",
+    "class_number": 2,
+}
+
+ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number"}
+
+
+class AuthApiTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+
+    def test_signup_creates_user_and_logs_in(self):
+        response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(set(response.data), ME_FIELDS)
+        self.assertIsNone(response.data["nickname"])
+        self.assertEqual(self.client.get(reverse("auth-me")).data["username"], "newbie")
+
+    def test_signup_rejects_duplicate_username_and_student_id(self):
+        make_user(username="newbie", student_id="1650001")
+
+        response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("username", response.data)
+        self.assertIn("student_id", response.data)
+
+    def test_signup_rejects_weak_password(self):
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "password": "1650001a"}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("password", response.data)
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+    def test_signup_rejects_invalid_campus(self):
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "campus": "BUSAN"}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("campus", response.data)
+
+    def test_login_success_returns_me(self):
+        make_user()
+
+        response = self.client.post(reverse("auth-login"), {"username": "tester", "password": "pw-1234-secure"}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.data), ME_FIELDS)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+
+    def test_login_failure_hides_which_field_is_wrong(self):
+        make_user()
+
+        wrong_password = self.client.post(reverse("auth-login"), {"username": "tester", "password": "nope"}, format="json")
+        unknown_user = self.client.post(reverse("auth-login"), {"username": "ghost", "password": "nope"}, format="json")
+
+        self.assertEqual(wrong_password.status_code, 400)
+        self.assertEqual(wrong_password.data, unknown_user.data)
+
+    def test_login_is_throttled_after_five_attempts(self):
+        for _ in range(5):
+            self.client.post(reverse("auth-login"), {"username": "ghost", "password": "nope"}, format="json")
+
+        response = self.client.post(reverse("auth-login"), {"username": "ghost", "password": "nope"}, format="json")
+
+        self.assertEqual(response.status_code, 429)
+
+    def test_login_ignores_x_forwarded_for_for_throttling(self):
+        for i in range(5):
+            self.client.post(
+                reverse("auth-login"),
+                {"username": "ghost", "password": "nope"},
+                format="json",
+                HTTP_X_FORWARDED_FOR=f"10.0.0.{i}",
+            )
+
+        response = self.client.post(
+            reverse("auth-login"),
+            {"username": "ghost", "password": "nope"},
+            format="json",
+            HTTP_X_FORWARDED_FOR="10.0.0.99",
+        )
+
+        self.assertEqual(response.status_code, 429)
+
+    def test_signup_is_throttled_after_five_attempts(self):
+        for i in range(5):
+            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}", "student_id": f"170000{i}"}, format="json")
+            self.client.logout()
+
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9", "student_id": "1700009"}, format="json")
+
+        self.assertEqual(response.status_code, 429)
+
+    def test_login_keeps_password_whitespace(self):
+        make_user(password=" pw-1234-secure ")
+
+        response = self.client.post(reverse("auth-login"), {"username": "tester", "password": " pw-1234-secure "}, format="json")
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_logout_then_me_is_forbidden(self):
+        self.client.force_login(make_user())
+
+        self.assertEqual(self.client.post(reverse("auth-logout")).status_code, 204)
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 403)
+
+    def test_me_requires_login(self):
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 403)
+
+
+class AuthCsrfTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient(enforce_csrf_checks=True)
+
+    def test_login_without_csrf_token_is_rejected(self):
+        make_user()
+
+        response = self.client.post(reverse("auth-login"), {"username": "tester", "password": "pw-1234-secure"}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_signup_without_csrf_token_is_rejected(self):
+        response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+    def test_login_with_csrf_token_from_csrf_endpoint(self):
+        make_user()
+        self.assertEqual(self.client.get(reverse("auth-csrf")).status_code, 204)
+        token = self.client.cookies["csrftoken"].value
+
+        response = self.client.post(
+            reverse("auth-login"),
+            {"username": "tester", "password": "pw-1234-secure"},
+            format="json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_logout_without_csrf_token_is_rejected(self):
+        self.client.force_login(make_user())
+
+        self.assertEqual(self.client.post(reverse("auth-logout")).status_code, 403)
