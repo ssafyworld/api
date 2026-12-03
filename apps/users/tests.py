@@ -1,7 +1,12 @@
+from datetime import datetime
+
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
+from django.utils import timezone
 
+from apps.users.admin import UserCreationForm
 from apps.users.models import Campus, User
 
 
@@ -65,3 +70,48 @@ class UserModelTests(TestCase):
 
         with self.assertRaises(ValidationError):
             make_user(username="other", student_id="1631144", nickname="싸피왕")
+
+    def test_student_id_rejects_non_ascii_digits(self):
+        with self.assertRaises(ValidationError):
+            make_user(student_id="١٢٣٤٥٦٧")
+
+    def test_empty_string_nickname_is_stored_as_null(self):
+        make_user(nickname="")
+        make_user(username="other", student_id="1631144", nickname="")
+
+        self.assertEqual(User.objects.filter(nickname__isnull=True).count(), 2)
+
+    def test_username_is_case_sensitive(self):
+        make_user(username="Tester")
+        make_user(username="tester", student_id="1631144")
+
+        self.assertEqual(User.objects.filter(username__iexact="tester").count(), 2)
+
+    def test_date_joined_keeps_given_value(self):
+        joined = timezone.make_aware(datetime(2025, 1, 1))
+        user = make_user(date_joined=joined)
+
+        self.assertEqual(user.date_joined, joined)
+
+
+class PasswordValidationTests(TestCase):
+    def test_password_similar_to_student_id_is_rejected(self):
+        user = User(username="tester", real_name="홍길동", student_id="1631143", campus=Campus.SEOUL, class_number=1)
+
+        with self.assertRaises(ValidationError):
+            validate_password("1631143a", user)
+
+
+class AdminUserCreationFormTests(TestCase):
+    def test_admin_form_allows_username_differing_only_in_case(self):
+        make_user(username="Tester")
+        form = UserCreationForm(data={
+            "username": "tester",
+            "usable_password": "true",
+            "password1": "pw-1234-secure",
+            "password2": "pw-1234-secure",
+        })
+
+        form.is_valid()
+
+        self.assertNotIn("username", form.errors)

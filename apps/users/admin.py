@@ -6,15 +6,16 @@ from apps.users.models import User
 
 
 class UserCreationForm(AdminUserCreationForm):
-    class Meta:
+    class Meta(AdminUserCreationForm.Meta):
         model = User
-        fields = ("username",)
+
+    def clean_username(self):
+        return self.cleaned_data.get("username")
 
 
 class UserEditForm(UserChangeForm):
-    class Meta:
+    class Meta(UserChangeForm.Meta):
         model = User
-        fields = "__all__"
 
 
 @admin.register(User)
