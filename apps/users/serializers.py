@@ -1,0 +1,43 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db import IntegrityError, transaction
+from rest_framework import serializers
+
+from apps.users.models import User
+
+
+class SignupSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, trim_whitespace=False, style={"input_type": "password"})
+
+    class Meta:
+        model = User
+        fields = ("username", "password", "nickname", "real_name", "student_id", "campus", "class_number")
+
+    def validate(self, attrs):
+        fields = {key: value for key, value in attrs.items() if key != "password"}
+        try:
+            validate_password(attrs["password"], User(**fields))
+        except DjangoValidationError as error:
+            raise serializers.ValidationError({"password": list(error.messages)})
+        return attrs
+
+    def create(self, validated_data):
+        try:
+            with transaction.atomic():
+                return User.objects.create_user(**validated_data)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.message_dict)
+        except IntegrityError:
+            raise serializers.ValidationError({"non_field_errors": ["이미 사용 중인 정보가 있습니다."]})
+
+
+class LoginSerializer(serializers.Serializer):
+    username = serializers.CharField()
+    password = serializers.CharField(trim_whitespace=False, style={"input_type": "password"})
+
+
+class MeSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ("id", "username", "nickname", "real_name", "student_id", "campus", "class_number")
+        read_only_fields = fields
