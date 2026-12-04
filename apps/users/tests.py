@@ -11,6 +11,9 @@ from rest_framework.test import APIClient, APITestCase
 
 from apps.users.admin import UserCreationForm
 from apps.users.models import Campus, User
+from rest_framework.response import Response
+from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework.views import APIView
 
 
 def make_user(**overrides):
@@ -64,8 +67,11 @@ class UserModelTests(TestCase):
         with self.assertRaises(ValidationError):
             make_user(campus="SEOUL_CAMPUS")
 
-    def test_nickname_is_required(self):
-        with self.assertRaises(ValidationError):
+    def test_nickname_can_be_null(self):
+        self.assertIsNone(make_user(nickname=None).nickname)
+
+    def test_create_user_rejects_empty_nickname(self):
+        with self.assertRaises((ValidationError, IntegrityError)):
             make_user(nickname="")
 
     def test_db_rejects_empty_nickname(self):
@@ -123,7 +129,6 @@ class AdminUserCreationFormTests(TestCase):
 SIGNUP_DATA = {
     "username": "newbie",
     "password": "pw-1234-secure",
-    "nickname": "새싹",
     "real_name": "김싸피",
     "student_id": "1650001",
     "campus": "DAEJEON",
@@ -142,7 +147,7 @@ class AuthApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(set(response.data), ME_FIELDS)
-        self.assertEqual(response.data["nickname"], "새싹")
+        self.assertIsNone(response.data["nickname"])
         self.assertEqual(self.client.get(reverse("auth-me")).data["username"], "newbie")
 
     def test_signup_rejects_duplicate_username_and_student_id(self):
@@ -154,27 +159,12 @@ class AuthApiTests(APITestCase):
         self.assertIn("username", response.data)
         self.assertIn("student_id", response.data)
 
-    def test_signup_requires_nickname(self):
-        for nickname in ("", "   "):
-            response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "nickname": nickname}, format="json")
-
-            self.assertEqual(response.status_code, 400)
-            self.assertIn("nickname", response.data)
-
-        response = self.client.post(
-            reverse("auth-signup"), {k: v for k, v in SIGNUP_DATA.items() if k != "nickname"}, format="json"
-        )
+    def test_signup_rejects_nickname(self):
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "nickname": "새싹"}, format="json")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("nickname", response.data)
-
-    def test_signup_rejects_duplicate_nickname(self):
-        make_user(username="other", student_id="1631144", nickname="새싹")
-
-        response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
-
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("nickname", response.data)
+        self.assertFalse(User.objects.filter(username="newbie").exists())
 
     def test_signup_rejects_weak_password(self):
         response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "password": "1650001a"}, format="json")
@@ -235,10 +225,10 @@ class AuthApiTests(APITestCase):
 
     def test_signup_is_throttled_after_five_attempts(self):
         for i in range(5):
-            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}", "nickname": f"user{i}", "student_id": f"170000{i}"}, format="json")
+            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}", "student_id": f"170000{i}"}, format="json")
             self.client.logout()
 
-        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9", "nickname": "user9", "student_id": "1700009"}, format="json")
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9", "student_id": "1700009"}, format="json")
 
         self.assertEqual(response.status_code, 429)
 
@@ -328,6 +318,116 @@ class AvatarColorsApiTests(APITestCase):
             self.user.full_clean()
 
 
+class NicknameApiTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = make_user(nickname=None)
+        self.client.force_login(self.user)
+
+    def put(self, nickname):
+        return self.client.put(reverse("auth-nickname"), {"nickname": nickname}, format="json")
+
+    def test_sets_nickname_once(self):
+        response = self.put("  새싹  ")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["nickname"], "새싹")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.nickname, "새싹")
+
+    def test_same_nickname_retry_is_ok(self):
+        self.put("새싹")
+
+        response = self.put(" 새싹 ")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["nickname"], "새싹")
+
+    def test_rejects_second_setting(self):
+        self.put("새싹")
+
+        response = self.put("다른이름")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("nickname", response.data)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.nickname, "새싹")
+
+    def test_rejects_invalid_nickname(self):
+        for nickname in ("", "   ", "가" * 21, None):
+            response = self.put(nickname)
+
+            self.assertEqual(response.status_code, 400, nickname)
+            self.assertIn("nickname", response.data)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.nickname)
+
+    def test_rejects_duplicate_nickname(self):
+        make_user(username="other", student_id="1631144", nickname="새싹")
+
+        response = self.put("새싹")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("nickname", response.data)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.nickname)
+
+    def test_does_not_touch_other_users(self):
+        other = make_user(username="other", student_id="1631144", nickname=None)
+
+        self.put("새싹")
+
+        other.refresh_from_db()
+        self.assertIsNone(other.nickname)
+
+    def test_requires_login(self):
+        self.client.logout()
+
+        self.assertEqual(self.put("새싹").status_code, 403)
+
+    def test_is_throttled_after_ten_requests(self):
+        for i in range(10):
+            self.put(f"name{i}")
+
+        self.assertEqual(self.put("name10").status_code, 429)
+
+
+class DefaultView(APIView):
+    def get(self, request):
+        return Response({"ok": True})
+
+
+class HasAvatarPermissionTests(APITestCase):
+    def call(self, user):
+        request = APIRequestFactory().get("/")
+        force_authenticate(request, user)
+        return DefaultView.as_view()(request)
+
+    def test_default_view_requires_avatar(self):
+        for nickname, colors in ((None, None), ("새싹", None), (None, AVATAR_COLORS)):
+            user = make_user(nickname=nickname, avatar_colors=colors)
+
+            response = self.call(user)
+
+            self.assertEqual(response.status_code, 403, (nickname, colors))
+            user.delete()
+
+    def test_default_view_allows_user_with_avatar(self):
+        user = make_user(nickname="새싹", avatar_colors=AVATAR_COLORS)
+
+        self.assertEqual(self.call(user).status_code, 200)
+
+    def test_avatar_setup_endpoints_work_without_avatar(self):
+        self.client.force_login(make_user(nickname=None))
+
+        self.assertEqual(self.client.get(reverse("auth-me")).status_code, 200)
+        self.assertEqual(self.client.put(reverse("auth-nickname"), {"nickname": "새싹"}, format="json").status_code, 200)
+        self.assertEqual(
+            self.client.put(reverse("auth-avatar-colors"), {"avatar_colors": AVATAR_COLORS}, format="json").status_code, 200
+        )
+        self.assertEqual(self.client.post(reverse("auth-logout")).status_code, 204)
+
+
 class AuthCsrfTests(APITestCase):
     def setUp(self):
         cache.clear()
@@ -369,5 +469,12 @@ class AuthCsrfTests(APITestCase):
         self.client.force_login(make_user())
 
         response = self.client.put(reverse("auth-avatar-colors"), {"avatar_colors": AVATAR_COLORS}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_nickname_without_csrf_token_is_rejected(self):
+        self.client.force_login(make_user(nickname=None))
+
+        response = self.client.put(reverse("auth-nickname"), {"nickname": "새싹"}, format="json")
 
         self.assertEqual(response.status_code, 403)

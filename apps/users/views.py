@@ -1,14 +1,16 @@
 from django.contrib.auth import authenticate, login, logout
+from django.db import IntegrityError, transaction
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import ensure_csrf_cookie
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
-from apps.users.serializers import AvatarColorsSerializer, LoginSerializer, MeSerializer, SignupSerializer
+from apps.users.models import User
+from apps.users.serializers import AvatarColorsSerializer, LoginSerializer, MeSerializer, NicknameSerializer, SignupSerializer
 
 
 class CsrfEnforcedMixin:
@@ -57,17 +59,22 @@ class LoginView(CsrfEnforcedMixin, APIView):
 
 
 class LogoutView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def post(self, request):
         logout(request)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class MeView(APIView):
+    permission_classes = [IsAuthenticated]
+
     def get(self, request):
         return Response(MeSerializer(request.user).data)
 
 
 class AvatarColorsView(APIView):
+    permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "avatar_colors"
 
@@ -76,4 +83,24 @@ class AvatarColorsView(APIView):
         serializer.is_valid(raise_exception=True)
         request.user.avatar_colors = serializer.validated_data["avatar_colors"]
         request.user.save(update_fields=["avatar_colors"])
+        return Response(MeSerializer(request.user).data)
+
+
+class NicknameView(APIView):
+    permission_classes = [IsAuthenticated]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "nickname"
+
+    def put(self, request):
+        serializer = NicknameSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        nickname = serializer.validated_data["nickname"]
+        try:
+            with transaction.atomic():
+                updated = User.objects.filter(pk=request.user.pk, nickname__isnull=True).update(nickname=nickname)
+        except IntegrityError:
+            return Response({"nickname": ["이미 사용 중인 닉네임입니다."]}, status=status.HTTP_400_BAD_REQUEST)
+        request.user.refresh_from_db(fields=["nickname"])
+        if updated == 0 and request.user.nickname != nickname:
+            return Response({"nickname": ["닉네임은 이미 설정되었습니다."]}, status=status.HTTP_409_CONFLICT)
         return Response(MeSerializer(request.user).data)

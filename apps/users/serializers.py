@@ -11,9 +11,11 @@ class SignupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("username", "password", "nickname", "real_name", "student_id", "campus", "class_number")
+        fields = ("username", "password", "real_name", "student_id", "campus", "class_number")
 
     def validate(self, attrs):
+        if "nickname" in self.initial_data:
+            raise serializers.ValidationError({"nickname": ["닉네임은 아바타를 만들 때 정합니다."]})
         fields = {key: value for key, value in attrs.items() if key != "password"}
         try:
             validate_password(attrs["password"], User(**fields))
@@ -52,3 +54,7 @@ class AvatarColorsSerializer(serializers.Serializer):
 
     def validate_avatar_colors(self, value):
         return [color.lower() for color in value]
+
+
+class NicknameSerializer(serializers.Serializer):
+    nickname = serializers.CharField(max_length=20)
