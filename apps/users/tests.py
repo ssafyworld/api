@@ -17,6 +17,7 @@ def make_user(**overrides):
     fields = {
         "username": "tester",
         "password": "pw-1234-secure",
+        "nickname": overrides.get("username", "tester"),
         "real_name": "홍길동",
         "student_id": "1631143",
         "campus": Campus.SEOUL,
@@ -39,6 +40,7 @@ class UserModelTests(TestCase):
         user = User.objects.create_superuser(
             username="admin",
             password="pw-1234-secure",
+            nickname="관리자",
             real_name="관리자",
             student_id="1600000",
             campus=Campus.DAEJEON,
@@ -62,11 +64,15 @@ class UserModelTests(TestCase):
         with self.assertRaises(ValidationError):
             make_user(campus="SEOUL_CAMPUS")
 
-    def test_nickname_can_be_empty_for_many_users(self):
-        make_user()
-        make_user(username="other", student_id="1631144")
+    def test_nickname_is_required(self):
+        with self.assertRaises(ValidationError):
+            make_user(nickname="")
 
-        self.assertEqual(User.objects.filter(nickname__isnull=True).count(), 2)
+    def test_db_rejects_empty_nickname(self):
+        with self.assertRaises(IntegrityError):
+            User.objects.create(
+                username="tester", nickname="", real_name="홍길동", student_id="1631143", campus=Campus.SEOUL, class_number=3
+            )
 
     def test_nickname_must_be_unique(self):
         make_user(nickname="싸피왕")
@@ -77,12 +83,6 @@ class UserModelTests(TestCase):
     def test_student_id_rejects_non_ascii_digits(self):
         with self.assertRaises(ValidationError):
             make_user(student_id="١٢٣٤٥٦٧")
-
-    def test_empty_string_nickname_is_stored_as_null(self):
-        make_user(nickname="")
-        make_user(username="other", student_id="1631144", nickname="")
-
-        self.assertEqual(User.objects.filter(nickname__isnull=True).count(), 2)
 
     def test_username_is_case_sensitive(self):
         make_user(username="Tester")
@@ -123,7 +123,7 @@ class AdminUserCreationFormTests(TestCase):
 SIGNUP_DATA = {
     "username": "newbie",
     "password": "pw-1234-secure",
-    "nickname": "",
+    "nickname": "새싹",
     "real_name": "김싸피",
     "student_id": "1650001",
     "campus": "DAEJEON",
@@ -142,7 +142,7 @@ class AuthApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(set(response.data), ME_FIELDS)
-        self.assertIsNone(response.data["nickname"])
+        self.assertEqual(response.data["nickname"], "새싹")
         self.assertEqual(self.client.get(reverse("auth-me")).data["username"], "newbie")
 
     def test_signup_rejects_duplicate_username_and_student_id(self):
@@ -153,6 +153,28 @@ class AuthApiTests(APITestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("username", response.data)
         self.assertIn("student_id", response.data)
+
+    def test_signup_requires_nickname(self):
+        for nickname in ("", "   "):
+            response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "nickname": nickname}, format="json")
+
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("nickname", response.data)
+
+        response = self.client.post(
+            reverse("auth-signup"), {k: v for k, v in SIGNUP_DATA.items() if k != "nickname"}, format="json"
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("nickname", response.data)
+
+    def test_signup_rejects_duplicate_nickname(self):
+        make_user(username="other", student_id="1631144", nickname="새싹")
+
+        response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("nickname", response.data)
 
     def test_signup_rejects_weak_password(self):
         response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "password": "1650001a"}, format="json")
@@ -213,10 +235,10 @@ class AuthApiTests(APITestCase):
 
     def test_signup_is_throttled_after_five_attempts(self):
         for i in range(5):
-            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}", "student_id": f"170000{i}"}, format="json")
+            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}", "nickname": f"user{i}", "student_id": f"170000{i}"}, format="json")
             self.client.logout()
 
-        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9", "student_id": "1700009"}, format="json")
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9", "nickname": "user9", "student_id": "1700009"}, format="json")
 
         self.assertEqual(response.status_code, 429)
 
