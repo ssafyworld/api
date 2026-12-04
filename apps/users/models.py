@@ -32,7 +32,7 @@ def validate_avatar_colors(value):
 
 class User(AbstractBaseUser, PermissionsMixin):
     username = models.CharField(max_length=30, unique=True)
-    nickname = models.CharField(max_length=20, unique=True)
+    nickname = models.CharField(max_length=20, unique=True, null=True, blank=True)
     real_name = models.CharField(max_length=30)
     student_id = models.CharField(
         max_length=7,
@@ -49,7 +49,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     objects = UserManager()
 
     USERNAME_FIELD = "username"
-    REQUIRED_FIELDS = ["nickname", "real_name", "student_id", "campus", "class_number"]
+    REQUIRED_FIELDS = ["real_name", "student_id", "campus", "class_number"]
 
     class Meta:
         constraints = [
