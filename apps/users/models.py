@@ -1,5 +1,8 @@
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import PermissionsMixin
+import re
+
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
@@ -13,6 +16,18 @@ class Campus(models.TextChoices):
     GWANGJU = "GWANGJU", "광주"
     GUMI = "GUMI", "구미"
     BUULGYEONG = "BUULGYEONG", "부울경"
+
+AVATAR_COLOR_COUNT = 4
+HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def validate_avatar_colors(value):
+    if not (
+        isinstance(value, list)
+        and len(value) == AVATAR_COLOR_COUNT
+        and all(isinstance(color, str) and HEX_COLOR.fullmatch(color) for color in value)
+    ):
+        raise ValidationError("아바타 색은 #rrggbb 형식 4개입니다.")
 
 
 class User(AbstractBaseUser, PermissionsMixin):
@@ -29,6 +44,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
+    avatar_colors = models.JSONField(null=True, blank=True, validators=[validate_avatar_colors])
 
     objects = UserManager()
 

@@ -88,7 +88,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": ["rest_framework.authentication.SessionAuthentication"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-    "DEFAULT_THROTTLE_RATES": {"login": "5/min", "signup": "5/min"},
+    "DEFAULT_THROTTLE_RATES": {"login": "5/min", "signup": "5/min", "avatar_colors": "10/min"},
     "NUM_PROXIES": env("NUM_PROXIES"),
 }
 

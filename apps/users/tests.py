@@ -130,7 +130,7 @@ SIGNUP_DATA = {
     "class_number": 2,
 }
 
-ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number"}
+ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors"}
 
 
 class AuthApiTests(APITestCase):
@@ -259,6 +259,75 @@ class AuthApiTests(APITestCase):
         self.assertEqual(self.client.get(reverse("auth-me")).status_code, 403)
 
 
+AVATAR_COLORS = ["#FFEE00", "#ff9900", "#ff5500", "#cc3311"]
+
+
+class AvatarColorsApiTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = make_user()
+        self.client.force_login(self.user)
+
+    def put(self, colors):
+        return self.client.put(reverse("auth-avatar-colors"), {"avatar_colors": colors}, format="json")
+
+    def test_new_user_has_no_colors(self):
+        self.assertIsNone(self.client.get(reverse("auth-me")).data["avatar_colors"])
+
+    def test_sets_colors_in_lowercase(self):
+        response = self.put(AVATAR_COLORS)
+
+        expected = ["#ffee00", "#ff9900", "#ff5500", "#cc3311"]
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["avatar_colors"], expected)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.avatar_colors, expected)
+        self.assertEqual(self.client.get(reverse("auth-me")).data["avatar_colors"], expected)
+
+    def test_second_request_overwrites_colors(self):
+        self.put(AVATAR_COLORS)
+
+        response = self.put(["#000000"] * 4)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["avatar_colors"], ["#000000"] * 4)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.avatar_colors, ["#000000"] * 4)
+
+    def test_rejects_invalid_colors(self):
+        for colors in (AVATAR_COLORS[:3], AVATAR_COLORS + ["#ffffff"], ["red", "#ff9900", "#ff5500", "#cc3311"], ["#fff", "#ff9900", "#ff5500", "#cc3311"], "#ffee00", None):
+            response = self.put(colors)
+
+            self.assertEqual(response.status_code, 400, colors)
+            self.assertIn("avatar_colors", response.data)
+        self.user.refresh_from_db()
+        self.assertIsNone(self.user.avatar_colors)
+
+    def test_requires_login(self):
+        self.client.logout()
+
+        self.assertEqual(self.put(AVATAR_COLORS).status_code, 403)
+
+    def test_is_throttled_after_ten_requests(self):
+        for _ in range(10):
+            self.assertEqual(self.put(AVATAR_COLORS).status_code, 200)
+
+        self.assertEqual(self.put(AVATAR_COLORS).status_code, 429)
+
+    def test_model_rejects_invalid_colors(self):
+        for colors in (AVATAR_COLORS[:3], ["red", "#ff9900", "#ff5500", "#cc3311"], [1, 2, 3, 4], "#ffee00", {"a": 1}):
+            self.user.avatar_colors = colors
+
+            with self.assertRaises(ValidationError, msg=colors):
+                self.user.full_clean()
+
+    def test_model_accepts_valid_or_empty_colors(self):
+        for colors in (AVATAR_COLORS, None):
+            self.user.avatar_colors = colors
+
+            self.user.full_clean()
+
+
 class AuthCsrfTests(APITestCase):
     def setUp(self):
         cache.clear()
@@ -295,3 +364,10 @@ class AuthCsrfTests(APITestCase):
         self.client.force_login(make_user())
 
         self.assertEqual(self.client.post(reverse("auth-logout")).status_code, 403)
+
+    def test_avatar_colors_without_csrf_token_is_rejected(self):
+        self.client.force_login(make_user())
+
+        response = self.client.put(reverse("auth-avatar-colors"), {"avatar_colors": AVATAR_COLORS}, format="json")
+
+        self.assertEqual(response.status_code, 403)
