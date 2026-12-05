@@ -1,4 +1,5 @@
 from django.contrib.auth.base_user import BaseUserManager
+from django.db import transaction
 
 
 class UserManager(BaseUserManager):
@@ -10,7 +11,8 @@ class UserManager(BaseUserManager):
         user = self.model(username=self.model.normalize_username(username), **extra_fields)
         user.set_password(password)
         user.full_clean(exclude=["password"])
-        user.save(using=self._db)
+        with transaction.atomic(using=self._db):
+            user.save(using=self._db)
         return user
 
     def create_user(self, username, password=None, **extra_fields):

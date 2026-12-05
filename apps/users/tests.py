@@ -404,13 +404,13 @@ class HasAvatarPermissionTests(APITestCase):
         return DefaultView.as_view()(request)
 
     def test_default_view_requires_avatar(self):
-        for nickname, colors in ((None, None), ("새싹", None), (None, AVATAR_COLORS)):
-            user = make_user(nickname=nickname, avatar_colors=colors)
+        cases = ((None, None), ("새싹", None), (None, AVATAR_COLORS))
+        for i, (nickname, colors) in enumerate(cases):
+            user = make_user(username=f"tester{i}", student_id=f"163114{i}", nickname=nickname, avatar_colors=colors)
 
             response = self.call(user)
 
             self.assertEqual(response.status_code, 403, (nickname, colors))
-            user.delete()
 
     def test_default_view_allows_user_with_avatar(self):
         user = make_user(nickname="새싹", avatar_colors=AVATAR_COLORS)
