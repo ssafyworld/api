@@ -91,20 +91,28 @@ class UserPresenceTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(),
-            {"id": self.user.id, "nickname": "tester", "avatar_colors": AVATAR_COLORS, "studying": False},
+            {
+                "id": self.user.id,
+                "nickname": "tester",
+                "avatar_colors": AVATAR_COLORS,
+                "studying": False,
+                "study_started_at": None,
+            },
         )
 
     def test_studying_is_true_while_a_session_is_open(self):
-        StudyStat.objects.filter(user=self.user).update(started_at=timezone.now())
+        started_at = timezone.now()
+        StudyStat.objects.filter(user=self.user).update(started_at=started_at)
 
         response = self.get(self.user.id)
 
         self.assertTrue(response.json()["studying"])
+        self.assertEqual(response.json()["study_started_at"], int(started_at.timestamp() * 1000))
 
     def test_response_hides_private_fields(self):
         response = self.get(self.user.id)
 
-        self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "studying"})
+        self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "studying", "study_started_at"})
         for private in ("1631143", "student_id", "campus", "class_number", "real_name", "홍길동", "username"):
             self.assertNotIn(private, response.content.decode())
 

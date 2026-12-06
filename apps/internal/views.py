@@ -12,11 +12,13 @@ class UserPresenceView(APIView):
 
     def get(self, request, user_id):
         user = get_object_or_404(User.objects.select_related("study_stat"), pk=user_id, is_active=True)
+        started_at = user.study_stat.started_at
         return Response(
             {
                 "id": user.id,
                 "nickname": user.nickname,
                 "avatar_colors": user.avatar_colors,
                 "studying": user.study_stat.studying,
+                "study_started_at": int(started_at.timestamp() * 1000) if started_at else None,
             }
         )
