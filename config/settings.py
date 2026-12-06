@@ -10,6 +10,7 @@ env = environ.Env(
     CORS_ALLOWED_ORIGINS=(list, ["http://localhost:5173"]),
     CSRF_TRUSTED_ORIGINS=(list, ["http://localhost:5173"]),
     NUM_PROXIES=(int, 0),
+    REALTIME_SERVICE_TOKEN=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -19,6 +20,7 @@ ALLOWED_HOSTS = env("ALLOWED_HOSTS")
 CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
+REALTIME_SERVICE_TOKEN = env("REALTIME_SERVICE_TOKEN")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -32,6 +34,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.users",
     "apps.study",
+    "apps.internal",
 ]
 
 MIDDLEWARE = [

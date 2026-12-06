@@ -1,0 +1,22 @@
+from django.shortcuts import get_object_or_404
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.internal.permissions import HasServiceToken
+from apps.users.models import User
+
+
+class UserPresenceView(APIView):
+    authentication_classes = []
+    permission_classes = [HasServiceToken]
+
+    def get(self, request, user_id):
+        user = get_object_or_404(User.objects.select_related("study_stat"), pk=user_id, is_active=True)
+        return Response(
+            {
+                "id": user.id,
+                "nickname": user.nickname,
+                "avatar_colors": user.avatar_colors,
+                "studying": user.study_stat.studying,
+            }
+        )
