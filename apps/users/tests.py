@@ -1,14 +1,18 @@
+import threading
 from datetime import datetime
+from unittest.mock import patch
 
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
-from django.test import TestCase
+from django.db import IntegrityError, connection
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
+from apps.shop.models import OwnedItem
+from apps.shop.services import apply_equipment, equipment_of
 from apps.users.admin import UserCreationForm
 from apps.users.models import Campus, User
 from rest_framework.response import Response
@@ -135,7 +139,7 @@ SIGNUP_DATA = {
     "class_number": 2,
 }
 
-ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression"}
+ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression", "equipment"}
 
 
 class AuthApiTests(APITestCase):
@@ -541,3 +545,42 @@ class AuthCsrfTests(APITestCase):
         response = self.client.put(reverse("auth-nickname"), {"nickname": "새싹"}, format="json")
 
         self.assertEqual(response.status_code, 403)
+
+
+class AppearanceConcurrencyTests(TransactionTestCase):
+    def test_unequip_waits_for_equip_in_progress(self):
+        cache.clear()
+        user = make_user()
+        OwnedItem.objects.create(user=user, item_id="beanie", category="hat", equipped=True)
+        OwnedItem.objects.create(user=user, item_id="crown", category="hat")
+        equip_applied = threading.Event()
+        release_equip = threading.Event()
+        statuses = {}
+
+        def paused_apply(target, changes):
+            apply_equipment(target, changes)
+            if changes.get("hat") == "crown":
+                equip_applied.set()
+                release_equip.wait(5)
+
+        def send(hat):
+            client = APIClient()
+            client.force_authenticate(User.objects.get(pk=user.pk))
+            try:
+                statuses[hat] = client.patch(reverse("auth-appearance"), {"hat": hat}, format="json").status_code
+            finally:
+                connection.close()
+
+        with patch("apps.users.views.apply_equipment", paused_apply):
+            equip = threading.Thread(target=send, args=("crown",))
+            unequip = threading.Thread(target=send, args=(None,))
+            equip.start()
+            self.assertTrue(equip_applied.wait(5))
+            unequip.start()
+            unequip.join(0.5)
+            release_equip.set()
+            equip.join(5)
+            unequip.join(5)
+
+        self.assertEqual(statuses, {"crown": 200, None: 200})
+        self.assertIsNone(equipment_of(user)["hat"])

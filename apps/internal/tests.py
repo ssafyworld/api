@@ -96,6 +96,7 @@ class UserPresenceTests(APITestCase):
                 "nickname": "tester",
                 "avatar_colors": AVATAR_COLORS,
                 "expression": "default",
+                "equipment": {"hat": None, "glasses": None, "top": None},
                 "studying": False,
                 "study_started_at": None,
             },
@@ -119,7 +120,7 @@ class UserPresenceTests(APITestCase):
     def test_response_hides_private_fields(self):
         response = self.get(self.user.id)
 
-        self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "expression", "studying", "study_started_at"})
+        self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "expression", "equipment", "studying", "study_started_at"})
         for private in ("1631143", "student_id", "campus", "class_number", "real_name", "홍길동", "username"):
             self.assertNotIn(private, response.content.decode())
 

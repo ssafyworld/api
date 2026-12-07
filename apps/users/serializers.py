@@ -3,6 +3,8 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
+from apps.shop.catalog import get_item
+from apps.shop.services import equipment_of
 from apps.users.models import AVATAR_COLOR_COUNT, HEX_COLOR, Expression, User
 
 
@@ -39,10 +41,15 @@ class LoginSerializer(serializers.Serializer):
 
 
 class MeSerializer(serializers.ModelSerializer):
+    equipment = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ("id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression")
+        fields = ("id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression", "equipment")
         read_only_fields = fields
+
+    def get_equipment(self, user):
+        return equipment_of(user)
 
 
 class AppearanceSerializer(serializers.Serializer):
@@ -54,8 +61,29 @@ class AppearanceSerializer(serializers.Serializer):
     )
     expression = serializers.ChoiceField(choices=Expression.choices, required=False)
 
+    hat = serializers.CharField(required=False, allow_null=True)
+    glasses = serializers.CharField(required=False, allow_null=True)
+    top = serializers.CharField(required=False, allow_null=True)
+
     def validate_avatar_colors(self, value):
         return [color.lower() for color in value]
+
+    def validate_hat(self, value):
+        return self._validate_item("hat", value)
+
+    def validate_glasses(self, value):
+        return self._validate_item("glasses", value)
+
+    def validate_top(self, value):
+        return self._validate_item("top", value)
+
+    def _validate_item(self, category, value):
+        if value is None:
+            return None
+        item = get_item(value)
+        if item is None or item.category != category:
+            raise serializers.ValidationError("없는 아이템입니다.")
+        return value
 
 
 class NicknameSerializer(serializers.Serializer):
