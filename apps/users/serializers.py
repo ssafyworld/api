@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
 from rest_framework import serializers
 
-from apps.users.models import AVATAR_COLOR_COUNT, HEX_COLOR, User
+from apps.users.models import AVATAR_COLOR_COUNT, HEX_COLOR, Expression, User
 
 
 class SignupSerializer(serializers.ModelSerializer):
@@ -41,16 +41,18 @@ class LoginSerializer(serializers.Serializer):
 class MeSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ("id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors")
+        fields = ("id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression")
         read_only_fields = fields
 
 
-class AvatarColorsSerializer(serializers.Serializer):
+class AppearanceSerializer(serializers.Serializer):
     avatar_colors = serializers.ListField(
         child=serializers.RegexField(HEX_COLOR, error_messages={"invalid": "색은 #rrggbb 형식입니다."}),
         min_length=AVATAR_COLOR_COUNT,
         max_length=AVATAR_COLOR_COUNT,
+        required=False,
     )
+    expression = serializers.ChoiceField(choices=Expression.choices, required=False)
 
     def validate_avatar_colors(self, value):
         return [color.lower() for color in value]

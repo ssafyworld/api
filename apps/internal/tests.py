@@ -95,10 +95,17 @@ class UserPresenceTests(APITestCase):
                 "id": self.user.id,
                 "nickname": "tester",
                 "avatar_colors": AVATAR_COLORS,
+                "expression": "default",
                 "studying": False,
                 "study_started_at": None,
             },
         )
+
+    def test_returns_saved_expression(self):
+        self.user.expression = "smile"
+        self.user.save(update_fields=["expression"])
+
+        self.assertEqual(self.get(self.user.id).json()["expression"], "smile")
 
     def test_studying_is_true_while_a_session_is_open(self):
         started_at = timezone.now()
@@ -112,7 +119,7 @@ class UserPresenceTests(APITestCase):
     def test_response_hides_private_fields(self):
         response = self.get(self.user.id)
 
-        self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "studying", "study_started_at"})
+        self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "expression", "studying", "study_started_at"})
         for private in ("1631143", "student_id", "campus", "class_number", "real_name", "홍길동", "username"):
             self.assertNotIn(private, response.content.decode())
 
