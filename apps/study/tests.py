@@ -1,13 +1,16 @@
 from datetime import timedelta
 from unittest import mock
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db.models import ProtectedError
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
 from apps.study.models import StudyStat
+from apps.users import verification
 from apps.users.models import Campus, User
 
 AVATAR_COLORS = ["#ffee00", "#ff9900", "#ff5500", "#cc3311"]
@@ -23,6 +26,7 @@ def make_user(**overrides):
         "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
+        "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
         "avatar_colors": AVATAR_COLORS,
     }
     fields.update(overrides)
@@ -48,12 +52,15 @@ class StudyStatCreationTests(APITestCase):
             student_id="1600000",
             campus=Campus.DAEJEON,
             class_number=1,
+            mattermost_username="mm-admin",
         )
 
         self.assertTrue(StudyStat.objects.filter(user=user).exists())
 
+    @override_settings(CACHES={**settings.CACHES, "verification": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
     def test_signup_creates_stat(self):
         cache.clear()
+        verification.save("newbie", "123456")
         response = self.client.post(
             reverse("auth-signup"),
             {
@@ -63,6 +70,8 @@ class StudyStatCreationTests(APITestCase):
                 "student_id": "1612345",
                 "campus": Campus.SEOUL,
                 "class_number": 1,
+                "mattermost_username": "newbie",
+                "verification_code": "123456",
             },
             format="json",
         )

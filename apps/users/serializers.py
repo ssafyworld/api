@@ -5,34 +5,65 @@ from rest_framework import serializers
 
 from apps.shop.catalog import get_item
 from apps.shop.services import equipment_of
-from apps.users.models import AVATAR_COLOR_COUNT, HEX_COLOR, Expression, User
+from apps.users import verification
+from apps.users.models import AVATAR_COLOR_COUNT, HEX_COLOR, MATTERMOST_USERNAME, Expression, User
+
+
+class MattermostUsernameField(serializers.CharField):
+    default_error_messages = {"invalid": "Mattermost 아이디 형식이 아닙니다."}
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data).lstrip("@").lower()
+        if not MATTERMOST_USERNAME.match(value):
+            self.fail("invalid")
+        return value
+
+
+class MattermostCodeSerializer(serializers.Serializer):
+    mattermost_username = MattermostUsernameField()
 
 
 class SignupSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, trim_whitespace=False, style={"input_type": "password"})
+    mattermost_username = MattermostUsernameField(write_only=True)
+    verification_code = serializers.CharField(write_only=True)
 
     class Meta:
         model = User
-        fields = ("username", "password", "real_name", "student_id", "campus", "class_number")
+        fields = (
+            "username",
+            "password",
+            "real_name",
+            "student_id",
+            "campus",
+            "class_number",
+            "mattermost_username",
+            "verification_code",
+        )
 
     def validate(self, attrs):
         if "nickname" in self.initial_data:
             raise serializers.ValidationError({"nickname": ["닉네임은 아바타를 만들 때 정합니다."]})
+        code = attrs.pop("verification_code")
         fields = {key: value for key, value in attrs.items() if key != "password"}
         try:
             validate_password(attrs["password"], User(**fields))
         except DjangoValidationError as error:
             raise serializers.ValidationError({"password": list(error.messages)})
+        if not verification.match(attrs["mattermost_username"], code):
+            raise serializers.ValidationError({"verification_code": ["인증 코드가 올바르지 않거나 만료되었습니다."]})
         return attrs
 
     def create(self, validated_data):
         try:
             with transaction.atomic():
-                return User.objects.create_user(**validated_data)
+                user = User.objects.create_user(**validated_data)
         except DjangoValidationError as error:
             raise serializers.ValidationError(error.message_dict)
         except IntegrityError:
             raise serializers.ValidationError({"non_field_errors": ["이미 사용 중인 정보가 있습니다."]})
+        verification.discard(user.mattermost_username)
+        return user
 
 
 class LoginSerializer(serializers.Serializer):

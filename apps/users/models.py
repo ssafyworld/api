@@ -30,6 +30,7 @@ class Expression(models.TextChoices):
 
 AVATAR_COLOR_COUNT = 4
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
+MATTERMOST_USERNAME = re.compile(r"\A[a-z0-9][a-z0-9._-]{0,63}\Z")
 
 
 def validate_avatar_colors(value):
@@ -52,6 +53,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     campus = models.CharField(max_length=10, choices=Campus.choices)
     class_number = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    mattermost_username = models.CharField(
+        max_length=64,
+        unique=True,
+        validators=[RegexValidator(MATTERMOST_USERNAME, "Mattermost 아이디는 @ 없이 영문 소문자, 숫자, . _ - 만 씁니다.")],
+    )
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
@@ -61,7 +67,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     objects = UserManager()
 
     USERNAME_FIELD = "username"
-    REQUIRED_FIELDS = ["real_name", "student_id", "campus", "class_number"]
+    REQUIRED_FIELDS = ["real_name", "student_id", "campus", "class_number", "mattermost_username"]
 
     class Meta:
         constraints = [

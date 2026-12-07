@@ -11,6 +11,8 @@ env = environ.Env(
     CSRF_TRUSTED_ORIGINS=(list, ["http://localhost:5173"]),
     NUM_PROXIES=(int, 0),
     REALTIME_SERVICE_TOKEN=(str, ""),
+    REDIS_URL=(str, "redis://localhost:6379/0"),
+    MATTERMOST_WEBHOOK_URL=(str, ""),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -21,6 +23,7 @@ CORS_ALLOWED_ORIGINS = env("CORS_ALLOWED_ORIGINS")
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 REALTIME_SERVICE_TOKEN = env("REALTIME_SERVICE_TOKEN")
+MATTERMOST_WEBHOOK_URL = env("MATTERMOST_WEBHOOK_URL")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -72,10 +75,15 @@ DATABASES = {
     "default": env.db("DATABASE_URL"),
 }
 
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "verification": {"BACKEND": "django.core.cache.backends.redis.RedisCache", "LOCATION": env("REDIS_URL")},
+}
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
-        "OPTIONS": {"user_attributes": ("username", "nickname", "real_name", "student_id")},
+        "OPTIONS": {"user_attributes": ("username", "nickname", "real_name", "student_id", "mattermost_username")},
     },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
@@ -96,7 +104,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
         "apps.users.permissions.HasAvatar",
     ],
-    "DEFAULT_THROTTLE_RATES": {"login": "5/min", "signup": "5/min", "appearance": "10/min", "nickname": "10/min", "study": "30/min", "study_stop": "120/min", "shop": "30/min"},
+    "DEFAULT_THROTTLE_RATES": {"login": "5/min", "signup": "5/min", "mattermost_code": "1/min", "appearance": "10/min", "nickname": "10/min", "study": "30/min", "study_stop": "120/min", "shop": "30/min"},
     "NUM_PROXIES": env("NUM_PROXIES"),
 }
 
