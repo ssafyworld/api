@@ -20,6 +20,7 @@ def make_user(**overrides):
         "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
+        "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
         "avatar_colors": AVATAR_COLORS,
     }
     fields.update(overrides)

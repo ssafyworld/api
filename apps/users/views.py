@@ -11,8 +11,16 @@ from rest_framework.views import APIView
 
 from apps.shop.catalog import CATEGORIES
 from apps.shop.services import apply_equipment
+from apps.users import mattermost, verification
 from apps.users.models import User
-from apps.users.serializers import AppearanceSerializer, LoginSerializer, MeSerializer, NicknameSerializer, SignupSerializer
+from apps.users.serializers import (
+    AppearanceSerializer,
+    LoginSerializer,
+    MattermostCodeSerializer,
+    MeSerializer,
+    NicknameSerializer,
+    SignupSerializer,
+)
 
 
 class CsrfEnforcedMixin:
@@ -26,6 +34,30 @@ class CsrfView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class MattermostCodeView(CsrfEnforcedMixin, APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "mattermost_code"
+
+    def post(self, request):
+        serializer = MattermostCodeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        username = serializer.validated_data["mattermost_username"]
+        if User.objects.filter(mattermost_username=username).exists():
+            return Response(
+                {"mattermost_username": ["이미 가입된 Mattermost 계정입니다."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            verification.send_code(username)
+        except mattermost.MattermostUnavailable:
+            return Response(
+                {"non_field_errors": ["코드를 보내지 못했습니다. 아이디를 확인하고 다시 시도하세요."]},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

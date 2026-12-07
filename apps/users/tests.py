@@ -1,18 +1,22 @@
 import threading
+import time
 from datetime import datetime
 from unittest.mock import patch
 
+import requests
+
 from django.contrib.auth.password_validation import validate_password
-from django.core.cache import cache
+from django.core.cache import cache, caches
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection
-from django.test import TestCase, TransactionTestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
 from apps.shop.models import OwnedItem
 from apps.shop.services import apply_equipment, equipment_of
+from apps.users import mattermost, verification
 from apps.users.admin import UserCreationForm
 from apps.users.models import Campus, User
 from rest_framework.response import Response
@@ -29,6 +33,7 @@ def make_user(**overrides):
         "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
+        "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
     }
     fields.update(overrides)
     return User.objects.create_user(**fields)
@@ -52,6 +57,7 @@ class UserModelTests(TestCase):
             student_id="1600000",
             campus=Campus.DAEJEON,
             class_number=1,
+            mattermost_username="mm-admin",
         )
 
         self.assertTrue(user.is_staff)
@@ -95,7 +101,7 @@ class UserModelTests(TestCase):
             make_user(student_id="١٢٣٤٥٦٧")
 
     def test_username_is_case_sensitive(self):
-        make_user(username="Tester")
+        make_user(username="Tester", mattermost_username="mm-upper")
         make_user(username="tester", student_id="1631144")
 
         self.assertEqual(User.objects.filter(username__iexact="tester").count(), 2)
@@ -105,6 +111,19 @@ class UserModelTests(TestCase):
         user = make_user(date_joined=joined)
 
         self.assertEqual(user.date_joined, joined)
+
+
+class MattermostUsernameModelTests(TestCase):
+    def test_unnormalized_username_cannot_be_saved(self):
+        for value in ("@hong", "Hong", "hong\n", "ho ng"):
+            with self.assertRaises(ValidationError) as raised:
+                make_user(mattermost_username=value)
+
+            self.assertIn("mattermost_username", raised.exception.message_dict)
+
+    def test_password_similar_to_mattermost_username_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            validate_password("honggildong99", User(username="abc", mattermost_username="honggildong99"))
 
 
 class PasswordValidationTests(TestCase):
@@ -117,7 +136,7 @@ class PasswordValidationTests(TestCase):
 
 class AdminUserCreationFormTests(TestCase):
     def test_admin_form_allows_username_differing_only_in_case(self):
-        make_user(username="Tester")
+        make_user(username="Tester", mattermost_username="mm-upper")
         form = UserCreationForm(data={
             "username": "tester",
             "usable_password": "true",
@@ -137,14 +156,28 @@ SIGNUP_DATA = {
     "student_id": "1650001",
     "campus": "DAEJEON",
     "class_number": 2,
+    "mattermost_username": "newbie.mm",
+    "verification_code": "123456",
 }
+
+VERIFICATION_CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "verification": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "verification-tests"},
+}
+
+
+def seed_code():
+    caches["verification"].clear()
+    verification.save("newbie.mm", "123456")
 
 ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression", "equipment"}
 
 
+@override_settings(CACHES=VERIFICATION_CACHES)
 class AuthApiTests(APITestCase):
     def setUp(self):
         cache.clear()
+        seed_code()
 
     def test_signup_creates_user_and_logs_in(self):
         response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
@@ -251,6 +284,162 @@ class AuthApiTests(APITestCase):
 
     def test_me_requires_login(self):
         self.assertEqual(self.client.get(reverse("auth-me")).status_code, 403)
+
+
+@override_settings(CACHES=VERIFICATION_CACHES)
+class SignupVerificationTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        seed_code()
+
+    def signup(self, **overrides):
+        return self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, **overrides}, format="json")
+
+    def assert_code_rejected(self, response):
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("verification_code", response.data)
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+    def test_signup_stores_mattermost_username_and_consumes_code(self):
+        response = self.signup(mattermost_username=" @Newbie.MM ")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("mattermost_username", response.data)
+        self.assertEqual(User.objects.get(username="newbie").mattermost_username, "newbie.mm")
+        self.assertFalse(verification.match("newbie.mm", "123456"))
+
+    def test_wrong_code_is_rejected(self):
+        self.assert_code_rejected(self.signup(verification_code="000000"))
+
+    def test_non_ascii_code_is_rejected(self):
+        self.assert_code_rejected(self.signup(verification_code="인증번호"))
+
+    def test_code_for_another_mattermost_username_is_rejected(self):
+        self.assert_code_rejected(self.signup(mattermost_username="someone.else"))
+
+    def test_code_expires_after_ten_minutes(self):
+        with patch("time.time", return_value=time.time() + 601):
+            self.assert_code_rejected(self.signup())
+
+    def test_missing_code_is_rejected(self):
+        data = {key: value for key, value in SIGNUP_DATA.items() if key != "verification_code"}
+
+        self.assert_code_rejected(self.client.post(reverse("auth-signup"), data, format="json"))
+
+    def test_code_survives_failed_signup(self):
+        make_user(username="newbie", student_id="1650009")
+
+        self.assertEqual(self.signup().status_code, 400)
+        self.assertEqual(self.signup(username="newbie2").status_code, 201)
+
+    def test_one_mattermost_account_makes_one_user(self):
+        make_user(mattermost_username="newbie.mm")
+
+        response = self.signup()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertFalse(User.objects.filter(username="newbie").exists())
+
+
+@override_settings(CACHES=VERIFICATION_CACHES)
+@patch("apps.users.mattermost.send_dm")
+class MattermostCodeApiTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        caches["verification"].clear()
+
+    def request_code(self, username="newbie.mm"):
+        return self.client.post(reverse("auth-mattermost-code"), {"mattermost_username": username}, format="json")
+
+    def sent_code(self, send_dm):
+        return send_dm.call_args.args[1].split("인증 코드: ")[1][:6]
+
+    def test_sends_code_by_dm(self, send_dm):
+        response = self.request_code(" @Newbie.MM ")
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(send_dm.call_args.args[0], "newbie.mm")
+        self.assertRegex(self.sent_code(send_dm), r"^[0-9]{6}$")
+        self.assertTrue(verification.match("newbie.mm", self.sent_code(send_dm)))
+
+    def test_invalid_username_never_reaches_mattermost(self, send_dm):
+        for username in ("..", "a/b", "a b", "@@", "town-square#"):
+            cache.clear()
+            self.assertEqual(self.request_code(username).status_code, 400)
+
+        send_dm.assert_not_called()
+
+    def test_registered_mattermost_account_is_rejected(self, send_dm):
+        make_user(mattermost_username="newbie.mm")
+
+        response = self.request_code(" @Newbie.MM ")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("mattermost_username", response.data)
+        send_dm.assert_not_called()
+
+    def test_send_failure_returns_503_and_keeps_no_code(self, send_dm):
+        send_dm.side_effect = mattermost.MattermostUnavailable
+
+        response = self.request_code()
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIn("non_field_errors", response.data)
+        self.assertIsNone(caches["verification"].get("mm_verify:newbie.mm"))
+
+    def test_new_code_replaces_old_one(self, send_dm):
+        with patch("apps.users.verification.secrets.randbelow", side_effect=[111111, 222222]):
+            self.request_code()
+            cache.clear()
+            self.request_code()
+
+        self.assertFalse(verification.match("newbie.mm", "111111"))
+        self.assertTrue(verification.match("newbie.mm", "222222"))
+
+    def test_is_throttled_after_one_request(self, send_dm):
+        self.request_code()
+
+        self.assertEqual(self.request_code("other.mm").status_code, 429)
+        send_dm.assert_called_once()
+
+    def test_requires_csrf_token(self, send_dm):
+        client = APIClient(enforce_csrf_checks=True)
+
+        response = client.post(reverse("auth-mattermost-code"), {"mattermost_username": "newbie.mm"}, format="json")
+
+        self.assertEqual(response.status_code, 403)
+        send_dm.assert_not_called()
+
+
+@override_settings(MATTERMOST_WEBHOOK_URL="https://mm.test/hooks/secret-key")
+class MattermostClientTests(SimpleTestCase):
+    def response(self, status_code):
+        response = requests.Response()
+        response.status_code = status_code
+        response._content = b"ok"
+        return response
+
+    def test_send_dm_posts_to_webhook(self):
+        with patch("apps.users.mattermost.requests.post", return_value=self.response(200)) as post:
+            mattermost.send_dm("newbie", "hello")
+
+        post.assert_called_once_with(
+            "https://mm.test/hooks/secret-key",
+            json={"channel": "@newbie", "text": "hello"},
+            timeout=10,
+            allow_redirects=False,
+        )
+
+    def test_errors_become_unavailable_without_leaking(self):
+        outcomes = (requests.Timeout(), requests.ConnectionError(), *map(self.response, (302, 400, 403, 500)))
+        for outcome in outcomes:
+            kwargs = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
+            with patch("apps.users.mattermost.requests.post", **kwargs):
+                with self.assertLogs("apps.users.mattermost", "WARNING") as logs:
+                    with self.assertRaises(mattermost.MattermostUnavailable):
+                        mattermost.send_dm("newbie", "hello")
+            self.assertNotIn("secret-key", logs.output[0])
+            self.assertNotIn("newbie", logs.output[0])
 
 
 AVATAR_COLORS = ["#FFEE00", "#ff9900", "#ff5500", "#cc3311"]
