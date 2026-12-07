@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -149,3 +151,57 @@ class UserPresenceTests(APITestCase):
         response = self.client.post(url_of(self.user.id), headers=self.headers)
 
         self.assertEqual(response.status_code, 405)
+
+
+@override_settings(REALTIME_SERVICE_TOKEN=TOKEN)
+class UserStudyStopTests(APITestCase):
+    def setUp(self):
+        self.user = make_user()
+        self.headers = {"Authorization": f"Bearer {TOKEN}"}
+
+    def stop(self, user_id, headers=None):
+        url = reverse("internal-user-study-stop", args=[user_id])
+        return self.client.post(url, headers=self.headers if headers is None else headers)
+
+    def stat(self):
+        return StudyStat.objects.get(user=self.user)
+
+    def test_stops_an_open_session_and_adds_elapsed_time(self):
+        StudyStat.objects.filter(user=self.user).update(started_at=timezone.now() - timedelta(minutes=5))
+
+        response = self.stop(self.user.id)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"stopped": True})
+        self.assertIsNone(self.stat().started_at)
+        self.assertGreaterEqual(self.stat().total_ms, 300_000)
+        self.assertEqual(self.stat().balance_ms, self.stat().total_ms)
+
+    def test_does_nothing_when_not_studying(self):
+        response = self.stop(self.user.id)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"stopped": False})
+        self.assertEqual(self.stat().total_ms, 0)
+
+    def test_second_stop_does_not_add_twice(self):
+        StudyStat.objects.filter(user=self.user).update(started_at=timezone.now() - timedelta(minutes=5))
+        self.stop(self.user.id)
+        total_ms = self.stat().total_ms
+
+        response = self.stop(self.user.id)
+
+        self.assertEqual(response.json(), {"stopped": False})
+        self.assertEqual(self.stat().total_ms, total_ms)
+
+    def test_requires_the_service_token(self):
+        StudyStat.objects.filter(user=self.user).update(started_at=timezone.now())
+        self.client.force_login(self.user)
+
+        response = self.stop(self.user.id, headers={})
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIsNotNone(self.stat().started_at)
+
+    def test_unknown_user_is_not_found(self):
+        self.assertEqual(self.stop(self.user.id + 1000).status_code, 404)
