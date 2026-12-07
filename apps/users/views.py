@@ -9,6 +9,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.shop.catalog import CATEGORIES
+from apps.shop.services import apply_equipment
 from apps.users.models import User
 from apps.users.serializers import AppearanceSerializer, LoginSerializer, MeSerializer, NicknameSerializer, SignupSerializer
 
@@ -81,11 +83,22 @@ class AppearanceView(APIView):
     def patch(self, request):
         serializer = AppearanceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        changes = serializer.validated_data
-        if changes:
-            for field, value in changes.items():
-                setattr(request.user, field, value)
-            request.user.save(update_fields=list(changes))
+        changes = dict(serializer.validated_data)
+        equipment = {category: changes.pop(category) for category in CATEGORIES if category in changes}
+        try:
+            with transaction.atomic():
+                if equipment:
+                    User.objects.select_for_update().get(pk=request.user.pk)
+                if changes:
+                    for field, value in changes.items():
+                        setattr(request.user, field, value)
+                    request.user.save(update_fields=list(changes))
+                apply_equipment(request.user, equipment)
+        except IntegrityError:
+            return Response(
+                {"non_field_errors": ["착용 상태가 바뀌었습니다. 다시 시도해 주세요."]},
+                status=status.HTTP_409_CONFLICT,
+            )
         return Response(MeSerializer(request.user).data)
 
 

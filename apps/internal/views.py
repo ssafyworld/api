@@ -3,6 +3,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.internal.permissions import HasServiceToken
+from apps.shop.services import equipment_of
 from apps.users.models import User
 
 
@@ -19,6 +20,7 @@ class UserPresenceView(APIView):
                 "nickname": user.nickname,
                 "avatar_colors": user.avatar_colors,
                 "expression": user.expression,
+                "equipment": equipment_of(user),
                 "studying": user.study_stat.studying,
                 "study_started_at": int(started_at.timestamp() * 1000) if started_at else None,
             }

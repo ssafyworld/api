@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "apps.users",
     "apps.study",
     "apps.internal",
+    "apps.shop",
 ]
 
 MIDDLEWARE = [
@@ -95,7 +96,7 @@ REST_FRAMEWORK = {
         "rest_framework.permissions.IsAuthenticated",
         "apps.users.permissions.HasAvatar",
     ],
-    "DEFAULT_THROTTLE_RATES": {"login": "5/min", "signup": "5/min", "appearance": "10/min", "nickname": "10/min", "study": "30/min", "study_stop": "120/min"},
+    "DEFAULT_THROTTLE_RATES": {"login": "5/min", "signup": "5/min", "appearance": "10/min", "nickname": "10/min", "study": "30/min", "study_stop": "120/min", "shop": "30/min"},
     "NUM_PROXIES": env("NUM_PROXIES"),
 }
 
