@@ -23,7 +23,6 @@ def make_user(**overrides):
         "password": "pw-1234-secure",
         "nickname": "tester",
         "real_name": "홍길동",
-        "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
         "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
@@ -49,7 +48,6 @@ class StudyStatCreationTests(APITestCase):
             username="admin",
             password="pw-1234-secure",
             real_name="관리자",
-            student_id="1600000",
             campus=Campus.DAEJEON,
             class_number=1,
             mattermost_username="mm-admin",
@@ -67,7 +65,6 @@ class StudyStatCreationTests(APITestCase):
                 "username": "newbie",
                 "password": "pw-1234-secure",
                 "real_name": "김싸피",
-                "student_id": "1612345",
                 "campus": Campus.SEOUL,
                 "class_number": 1,
                 "mattermost_username": "newbie",
@@ -83,7 +80,6 @@ class StudyStatCreationTests(APITestCase):
         user = User.objects.create(
             username="plain",
             real_name="김싸피",
-            student_id="1611111",
             campus=Campus.SEOUL,
             class_number=1,
         )
@@ -211,7 +207,7 @@ class StudyApiTests(APITestCase):
         self.assertEqual(self.stat().total_ms, 0)
 
     def test_stats_are_per_user(self):
-        other = make_user(username="other", student_id="1631144", nickname="other")
+        other = make_user(username="other", nickname="other")
         self.start(0)
         self.stop(10)
 
@@ -225,7 +221,7 @@ class StudyApiTests(APITestCase):
             self.assertEqual(method(reverse(name)).status_code, 403, name)
 
     def test_requires_avatar(self):
-        user = make_user(username="noavatar", student_id="1631145", nickname=None, avatar_colors=None)
+        user = make_user(username="noavatar", nickname=None, avatar_colors=None)
         self.client.force_login(user)
 
         self.assertEqual(self.client.get(reverse("study-stat")).status_code, 403)

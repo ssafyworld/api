@@ -83,7 +83,7 @@ CACHES = {
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
-        "OPTIONS": {"user_attributes": ("username", "nickname", "real_name", "student_id", "mattermost_username")},
+        "OPTIONS": {"user_attributes": ("username", "nickname", "real_name", "mattermost_username")},
     },
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},

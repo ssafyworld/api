@@ -34,7 +34,6 @@ class SignupSerializer(serializers.ModelSerializer):
             "username",
             "password",
             "real_name",
-            "student_id",
             "campus",
             "class_number",
             "mattermost_username",
@@ -76,7 +75,7 @@ class MeSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ("id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression", "equipment")
+        fields = ("id", "username", "nickname", "real_name", "campus", "class_number", "avatar_colors", "expression", "equipment")
         read_only_fields = fields
 
     def get_equipment(self, user):
