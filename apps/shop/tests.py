@@ -23,7 +23,6 @@ def make_user(**overrides):
         "password": "pw-1234-secure",
         "nickname": "tester",
         "real_name": "홍길동",
-        "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
         "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
@@ -109,7 +108,7 @@ class PurchaseTests(ShopTestCase):
     def test_anonymous_and_avatarless_users_are_rejected(self):
         self.client.force_authenticate(None)
         self.assertEqual(self.buy("beanie").status_code, 403)
-        newbie = make_user(username="newbie", student_id="1631144", nickname=None, avatar_colors=None)
+        newbie = make_user(username="newbie", nickname=None, avatar_colors=None)
         self.client.force_authenticate(newbie)
         self.assertEqual(self.buy("beanie").status_code, 403)
 
@@ -138,7 +137,7 @@ class ShopItemsTests(ShopTestCase):
         self.assertFalse(items["crown"]["owned"])
 
     def test_ownership_of_other_users_is_not_shown(self):
-        other = make_user(username="other", student_id="1631144", nickname="other")
+        other = make_user(username="other", nickname="other")
         OwnedItem.objects.create(user=other, item_id="crown", category="hat", equipped=True)
 
         items = self.client.get(reverse("shop-items")).json()["items"]

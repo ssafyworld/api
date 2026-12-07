@@ -30,7 +30,6 @@ def make_user(**overrides):
         "password": "pw-1234-secure",
         "nickname": overrides.get("username", "tester"),
         "real_name": "홍길동",
-        "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
         "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
@@ -54,7 +53,6 @@ class UserModelTests(TestCase):
             password="pw-1234-secure",
             nickname="관리자",
             real_name="관리자",
-            student_id="1600000",
             campus=Campus.DAEJEON,
             class_number=1,
             mattermost_username="mm-admin",
@@ -62,16 +60,6 @@ class UserModelTests(TestCase):
 
         self.assertTrue(user.is_staff)
         self.assertTrue(user.is_superuser)
-
-    def test_student_id_must_be_unique(self):
-        make_user()
-
-        with self.assertRaises((ValidationError, IntegrityError)):
-            make_user(username="other")
-
-    def test_student_id_must_be_seven_digits(self):
-        with self.assertRaises(ValidationError):
-            make_user(student_id="12345")
 
     def test_campus_must_be_one_of_choices(self):
         with self.assertRaises(ValidationError):
@@ -87,22 +75,18 @@ class UserModelTests(TestCase):
     def test_db_rejects_empty_nickname(self):
         with self.assertRaises(IntegrityError):
             User.objects.create(
-                username="tester", nickname="", real_name="홍길동", student_id="1631143", campus=Campus.SEOUL, class_number=3
+                username="tester", nickname="", real_name="홍길동", campus=Campus.SEOUL, class_number=3
             )
 
     def test_nickname_must_be_unique(self):
         make_user(nickname="싸피왕")
 
         with self.assertRaises(ValidationError):
-            make_user(username="other", student_id="1631144", nickname="싸피왕")
-
-    def test_student_id_rejects_non_ascii_digits(self):
-        with self.assertRaises(ValidationError):
-            make_user(student_id="١٢٣٤٥٦٧")
+            make_user(username="other", nickname="싸피왕")
 
     def test_username_is_case_sensitive(self):
         make_user(username="Tester", mattermost_username="mm-upper")
-        make_user(username="tester", student_id="1631144")
+        make_user(username="tester")
 
         self.assertEqual(User.objects.filter(username__iexact="tester").count(), 2)
 
@@ -126,14 +110,6 @@ class MattermostUsernameModelTests(TestCase):
             validate_password("honggildong99", User(username="abc", mattermost_username="honggildong99"))
 
 
-class PasswordValidationTests(TestCase):
-    def test_password_similar_to_student_id_is_rejected(self):
-        user = User(username="tester", real_name="홍길동", student_id="1631143", campus=Campus.SEOUL, class_number=1)
-
-        with self.assertRaises(ValidationError):
-            validate_password("1631143a", user)
-
-
 class AdminUserCreationFormTests(TestCase):
     def test_admin_form_allows_username_differing_only_in_case(self):
         make_user(username="Tester", mattermost_username="mm-upper")
@@ -153,7 +129,6 @@ SIGNUP_DATA = {
     "username": "newbie",
     "password": "pw-1234-secure",
     "real_name": "김싸피",
-    "student_id": "1650001",
     "campus": "DAEJEON",
     "class_number": 2,
     "mattermost_username": "newbie.mm",
@@ -170,7 +145,7 @@ def seed_code():
     caches["verification"].clear()
     verification.save("newbie.mm", "123456")
 
-ME_FIELDS = {"id", "username", "nickname", "real_name", "student_id", "campus", "class_number", "avatar_colors", "expression", "equipment"}
+ME_FIELDS = {"id", "username", "nickname", "real_name", "campus", "class_number", "avatar_colors", "expression", "equipment"}
 
 
 @override_settings(CACHES=VERIFICATION_CACHES)
@@ -187,14 +162,13 @@ class AuthApiTests(APITestCase):
         self.assertIsNone(response.data["nickname"])
         self.assertEqual(self.client.get(reverse("auth-me")).data["username"], "newbie")
 
-    def test_signup_rejects_duplicate_username_and_student_id(self):
-        make_user(username="newbie", student_id="1650001")
+    def test_signup_rejects_duplicate_username(self):
+        make_user(username="newbie")
 
         response = self.client.post(reverse("auth-signup"), SIGNUP_DATA, format="json")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("username", response.data)
-        self.assertIn("student_id", response.data)
 
     def test_signup_rejects_nickname(self):
         response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "nickname": "새싹"}, format="json")
@@ -204,7 +178,7 @@ class AuthApiTests(APITestCase):
         self.assertFalse(User.objects.filter(username="newbie").exists())
 
     def test_signup_rejects_weak_password(self):
-        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "password": "1650001a"}, format="json")
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "password": "newbie.mm1"}, format="json")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("password", response.data)
@@ -215,6 +189,33 @@ class AuthApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("campus", response.data)
+
+    def test_signup_without_campus_and_class_number(self):
+        data = {key: value for key, value in SIGNUP_DATA.items() if key not in ("campus", "class_number")}
+
+        response = self.client.post(reverse("auth-signup"), data, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        user = User.objects.get(username="newbie")
+        self.assertEqual((user.campus, user.class_number), ("", None))
+
+    def test_signup_accepts_empty_campus_and_null_class_number(self):
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "campus": "", "class_number": None}, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual((response.data["campus"], response.data["class_number"]), ("", None))
+
+    def test_signup_ignores_student_id(self):
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "student_id": "1650001"}, format="json")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("student_id", response.data)
+
+    def test_signup_rejects_class_number_below_one(self):
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "class_number": 0}, format="json")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("class_number", response.data)
 
     def test_login_success_returns_me(self):
         make_user()
@@ -262,10 +263,10 @@ class AuthApiTests(APITestCase):
 
     def test_signup_is_throttled_after_five_attempts(self):
         for i in range(5):
-            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}", "student_id": f"170000{i}"}, format="json")
+            self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": f"user{i}"}, format="json")
             self.client.logout()
 
-        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9", "student_id": "1700009"}, format="json")
+        response = self.client.post(reverse("auth-signup"), {**SIGNUP_DATA, "username": "user9"}, format="json")
 
         self.assertEqual(response.status_code, 429)
 
@@ -327,7 +328,7 @@ class SignupVerificationTests(APITestCase):
         self.assert_code_rejected(self.client.post(reverse("auth-signup"), data, format="json"))
 
     def test_code_survives_failed_signup(self):
-        make_user(username="newbie", student_id="1650009")
+        make_user(username="newbie")
 
         self.assertEqual(self.signup().status_code, 400)
         self.assertEqual(self.signup(username="newbie2").status_code, 201)
@@ -619,7 +620,7 @@ class NicknameApiTests(APITestCase):
         self.assertIsNone(self.user.nickname)
 
     def test_rejects_duplicate_nickname(self):
-        make_user(username="other", student_id="1631144", nickname="새싹")
+        make_user(username="other", nickname="새싹")
 
         response = self.put("새싹")
 
@@ -629,7 +630,7 @@ class NicknameApiTests(APITestCase):
         self.assertIsNone(self.user.nickname)
 
     def test_does_not_touch_other_users(self):
-        other = make_user(username="other", student_id="1631144", nickname=None)
+        other = make_user(username="other", nickname=None)
 
         self.put("새싹")
 
@@ -662,7 +663,7 @@ class HasAvatarPermissionTests(APITestCase):
     def test_default_view_requires_avatar(self):
         cases = ((None, None), ("새싹", None), (None, AVATAR_COLORS))
         for i, (nickname, colors) in enumerate(cases):
-            user = make_user(username=f"tester{i}", student_id=f"163114{i}", nickname=nickname, avatar_colors=colors)
+            user = make_user(username=f"tester{i}", nickname=nickname, avatar_colors=colors)
 
             response = self.call(user)
 

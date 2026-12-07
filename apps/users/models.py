@@ -46,13 +46,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     username = models.CharField(max_length=30, unique=True)
     nickname = models.CharField(max_length=20, unique=True, null=True, blank=True)
     real_name = models.CharField(max_length=30)
-    student_id = models.CharField(
-        max_length=7,
-        unique=True,
-        validators=[RegexValidator(r"^[0-9]{7}$", "학번은 숫자 7자리입니다.")],
-    )
-    campus = models.CharField(max_length=10, choices=Campus.choices)
-    class_number = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    campus = models.CharField(max_length=10, choices=Campus.choices, blank=True, default="")
+    class_number = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
     mattermost_username = models.CharField(
         max_length=64,
         unique=True,
@@ -67,7 +62,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     objects = UserManager()
 
     USERNAME_FIELD = "username"
-    REQUIRED_FIELDS = ["real_name", "student_id", "campus", "class_number", "mattermost_username"]
+    REQUIRED_FIELDS = ["real_name", "mattermost_username"]
 
     class Meta:
         constraints = [

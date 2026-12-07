@@ -17,7 +17,6 @@ def make_user(**overrides):
         "password": PASSWORD,
         "nickname": "tester",
         "real_name": "홍길동",
-        "student_id": "1631143",
         "campus": Campus.SEOUL,
         "class_number": 3,
         "mattermost_username": f"mm-{overrides.get('username', 'tester')}",
@@ -122,11 +121,11 @@ class UserPresenceTests(APITestCase):
         response = self.get(self.user.id)
 
         self.assertEqual(set(response.json()), {"id", "nickname", "avatar_colors", "expression", "equipment", "studying", "study_started_at"})
-        for private in ("1631143", "student_id", "campus", "class_number", "real_name", "홍길동", "username"):
+        for private in ("campus", "class_number", "real_name", "홍길동", "username"):
             self.assertNotIn(private, response.content.decode())
 
     def test_user_without_avatar_returns_nulls(self):
-        user = make_user(username="newbie", student_id="1631144", nickname=None, avatar_colors=None)
+        user = make_user(username="newbie", nickname=None, avatar_colors=None)
 
         response = self.get(user.id)
 
