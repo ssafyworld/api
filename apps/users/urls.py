@@ -1,6 +1,6 @@
 from django.urls import path
 
-from apps.users.views import AvatarColorsView, CsrfView, LoginView, LogoutView, MeView, NicknameView, SignupView
+from apps.users.views import AppearanceView, CsrfView, LoginView, LogoutView, MeView, NicknameView, SignupView
 
 urlpatterns = [
     path("csrf/", CsrfView.as_view(), name="auth-csrf"),
@@ -9,5 +9,5 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="auth-logout"),
     path("me/", MeView.as_view(), name="auth-me"),
     path("me/nickname/", NicknameView.as_view(), name="auth-nickname"),
-    path("me/avatar-colors/", AvatarColorsView.as_view(), name="auth-avatar-colors"),
+    path("me/appearance/", AppearanceView.as_view(), name="auth-appearance"),
 ]

@@ -17,6 +17,17 @@ class Campus(models.TextChoices):
     GUMI = "GUMI", "구미"
     BUULGYEONG = "BUULGYEONG", "부울경"
 
+
+class Expression(models.TextChoices):
+    DEFAULT = "default"
+    FROWN = "frown"
+    X = "x"
+    CRY = "cry"
+    SMILE = "smile"
+    ANGRY = "angry"
+    BLANK = "blank"
+
+
 AVATAR_COLOR_COUNT = 4
 HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -45,6 +56,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
     avatar_colors = models.JSONField(null=True, blank=True, validators=[validate_avatar_colors])
+    expression = models.CharField(max_length=10, choices=Expression.choices, default=Expression.DEFAULT)
 
     objects = UserManager()
 

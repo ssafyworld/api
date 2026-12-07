@@ -10,7 +10,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.users.models import User
-from apps.users.serializers import AvatarColorsSerializer, LoginSerializer, MeSerializer, NicknameSerializer, SignupSerializer
+from apps.users.serializers import AppearanceSerializer, LoginSerializer, MeSerializer, NicknameSerializer, SignupSerializer
 
 
 class CsrfEnforcedMixin:
@@ -73,16 +73,19 @@ class MeView(APIView):
         return Response(MeSerializer(request.user).data)
 
 
-class AvatarColorsView(APIView):
+class AppearanceView(APIView):
     permission_classes = [IsAuthenticated]
     throttle_classes = [ScopedRateThrottle]
-    throttle_scope = "avatar_colors"
+    throttle_scope = "appearance"
 
-    def put(self, request):
-        serializer = AvatarColorsSerializer(data=request.data)
+    def patch(self, request):
+        serializer = AppearanceSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        request.user.avatar_colors = serializer.validated_data["avatar_colors"]
-        request.user.save(update_fields=["avatar_colors"])
+        changes = serializer.validated_data
+        if changes:
+            for field, value in changes.items():
+                setattr(request.user, field, value)
+            request.user.save(update_fields=list(changes))
         return Response(MeSerializer(request.user).data)
 
 

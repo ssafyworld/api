@@ -18,6 +18,7 @@ class UserPresenceView(APIView):
                 "id": user.id,
                 "nickname": user.nickname,
                 "avatar_colors": user.avatar_colors,
+                "expression": user.expression,
                 "studying": user.study_stat.studying,
                 "study_started_at": int(started_at.timestamp() * 1000) if started_at else None,
             }
