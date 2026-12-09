@@ -1,0 +1,7 @@
+[
+  {"id": "club", "category": "weapon", "name": "몽둥이", "price_minutes": 0, "default": true},
+  {"id": "keyboard", "category": "weapon", "name": "키보드", "price_minutes": 300},
+  {"id": "cherry_wand", "category": "weapon", "name": "체리 지팡이", "price_minutes": 600},
+  {"id": "broom", "category": "weapon", "name": "빗자루", "price_minutes": 180},
+  {"id": "candy_cane", "category": "weapon", "name": "사탕 지팡이", "price_minutes": 300}
+]

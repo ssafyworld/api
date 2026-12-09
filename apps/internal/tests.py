@@ -98,7 +98,7 @@ class UserPresenceTests(APITestCase):
                 "nickname": "tester",
                 "avatar_colors": AVATAR_COLORS,
                 "expression": "default",
-                "equipment": {"hat": None, "glasses": None, "top": None},
+                "equipment": {"hat": None, "glasses": None, "top": None, "weapon": "club"},
                 "studying": False,
                 "study_started_at": None,
             },

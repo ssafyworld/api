@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient, APITestCase
 
+from apps.core.realtime import RealtimeUnavailable
 from apps.study.models import StudyStat
 from apps.users import verification
 from apps.users.models import Campus, User
@@ -107,6 +108,9 @@ class StudyApiTests(APITestCase):
         cache.clear()
         self.user = make_user()
         self.client.force_login(self.user)
+        in_survival = mock.patch("apps.core.realtime.in_survival", return_value=False)
+        self.in_survival = in_survival.start()
+        self.addCleanup(in_survival.stop)
 
     def stat(self):
         return StudyStat.objects.get(user=self.user)
@@ -123,7 +127,7 @@ class StudyApiTests(APITestCase):
         response = self.client.get(reverse("study-stat"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.data, {"total_ms": 0, "balance_ms": 0, "studying": False})
+        self.assertEqual(response.data, {"total_ms": 0, "balance_ms": 0, "debt_ms": 0, "studying": False})
 
     def test_start_marks_studying(self):
         response = self.start()
@@ -131,6 +135,23 @@ class StudyApiTests(APITestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.data["studying"])
         self.assertEqual(self.stat().started_at, BASE)
+
+    def test_start_is_blocked_during_survival(self):
+        self.in_survival.return_value = True
+
+        response = self.start()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertIsNone(self.stat().started_at)
+        self.in_survival.assert_called_once_with(self.user.id)
+
+    def test_start_is_rejected_when_realtime_is_unavailable(self):
+        self.in_survival.side_effect = RealtimeUnavailable
+
+        response = self.start()
+
+        self.assertEqual(response.status_code, 503)
+        self.assertIsNone(self.stat().started_at)
 
     def test_start_again_discards_open_session(self):
         self.start(0)
@@ -148,7 +169,7 @@ class StudyApiTests(APITestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            response.data, {"total_ms": 90500, "balance_ms": 90500, "studying": False, "elapsed_ms": 90500}
+            response.data, {"total_ms": 90500, "balance_ms": 90500, "debt_ms": 0, "studying": False, "elapsed_ms": 90500}
         )
         stat = self.stat()
         self.assertEqual((stat.total_ms, stat.balance_ms, stat.started_at), (90500, 90500, None))

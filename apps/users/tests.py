@@ -740,6 +740,9 @@ class AuthCsrfTests(APITestCase):
 class AppearanceConcurrencyTests(TransactionTestCase):
     def test_unequip_waits_for_equip_in_progress(self):
         cache.clear()
+        in_survival = patch("apps.core.realtime.in_survival", return_value=False)
+        in_survival.start()
+        self.addCleanup(in_survival.stop)
         user = make_user()
         OwnedItem.objects.create(user=user, item_id="beanie", category="hat", equipped=True)
         OwnedItem.objects.create(user=user, item_id="crown", category="hat")

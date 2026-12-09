@@ -8,5 +8,5 @@ class StudyStatSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = StudyStat
-        fields = ("total_ms", "balance_ms", "studying")
+        fields = ("total_ms", "balance_ms", "debt_ms", "studying")
         read_only_fields = fields
