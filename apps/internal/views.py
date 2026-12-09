@@ -3,8 +3,9 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.internal.permissions import HasServiceToken
+from apps.internal.serializers import StealSerializer
 from apps.shop.services import equipment_of
-from apps.study.services import stop_study
+from apps.study.services import forfeit, steal, stop_study
 from apps.users.models import User
 
 
@@ -35,3 +36,24 @@ class UserStudyStopView(APIView):
     def post(self, request, user_id):
         user = get_object_or_404(User, pk=user_id, is_active=True)
         return Response({"stopped": stop_study(user.id) is not None})
+
+
+class SurvivalStealView(APIView):
+    authentication_classes = []
+    permission_classes = [HasServiceToken]
+
+    def post(self, request):
+        serializer = StealSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        thief = get_object_or_404(User, pk=serializer.validated_data["thief_id"], is_active=True)
+        victim = get_object_or_404(User, pk=serializer.validated_data["victim_id"], is_active=True)
+        return Response(steal(thief.id, victim.id))
+
+
+class SurvivalForfeitView(APIView):
+    authentication_classes = []
+    permission_classes = [HasServiceToken]
+
+    def post(self, request, user_id):
+        user = get_object_or_404(User, pk=user_id)
+        return Response(forfeit(user.id))

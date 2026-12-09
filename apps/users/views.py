@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.realtime import survival_block
 from apps.shop.catalog import CATEGORIES
 from apps.shop.services import apply_equipment
 from apps.users import mattermost, verification
@@ -117,6 +118,10 @@ class AppearanceView(APIView):
         serializer.is_valid(raise_exception=True)
         changes = dict(serializer.validated_data)
         equipment = {category: changes.pop(category) for category in CATEGORIES if category in changes}
+        if equipment:
+            blocked = survival_block(request.user.id)
+            if blocked:
+                return blocked
         try:
             with transaction.atomic():
                 if equipment:

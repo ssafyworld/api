@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.realtime import survival_block
 from apps.shop.catalog import all_items, get_item
 from apps.shop.models import OwnedItem
 from apps.shop.serializers import PurchaseSerializer
@@ -43,6 +44,9 @@ class PurchaseView(APIView):
         serializer = PurchaseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         item = get_item(serializer.validated_data["item_id"])
+        blocked = survival_block(request.user.id)
+        if blocked:
+            return blocked
         try:
             with transaction.atomic():
                 updated = StudyStat.objects.filter(user=request.user, balance_ms__gte=item.price_ms).update(

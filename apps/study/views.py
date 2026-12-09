@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
+from apps.core.realtime import survival_block
 from apps.study.models import StudyStat
 from apps.study.serializers import StudyStatSerializer
 from apps.study.services import stop_study
@@ -25,6 +26,9 @@ class StudyStartView(APIView):
     throttle_scope = "study"
 
     def post(self, request):
+        blocked = survival_block(request.user.id)
+        if blocked:
+            return blocked
         StudyStat.objects.filter(user=request.user).update(started_at=timezone.now())
         return Response(StudyStatSerializer(stat_of(request.user)).data)
 

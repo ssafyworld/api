@@ -94,6 +94,7 @@ class AppearanceSerializer(serializers.Serializer):
     hat = serializers.CharField(required=False, allow_null=True)
     glasses = serializers.CharField(required=False, allow_null=True)
     top = serializers.CharField(required=False, allow_null=True)
+    weapon = serializers.CharField(required=False)
 
     def validate_avatar_colors(self, value):
         return [color.lower() for color in value]
@@ -106,6 +107,9 @@ class AppearanceSerializer(serializers.Serializer):
 
     def validate_top(self, value):
         return self._validate_item("top", value)
+
+    def validate_weapon(self, value):
+        return self._validate_item("weapon", value)
 
     def _validate_item(self, category, value):
         if value is None:
